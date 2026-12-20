@@ -38,14 +38,16 @@ jobs:
           echo "$PWD/$name" >> "$GITHUB_PATH"
       - name: Baseline
         run: swift test --filter DequeTests
-      - name: Check up to 30 mutations
+      - name: Check up to 15 mutations
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
-          xcmutate run --package . --runner swiftpm --max-mutants 30 \
+          xcmutate list > "$RUNNER_TEMP/reports/list.txt"
+          head -20 "$RUNNER_TEMP/reports/list.txt"
+          xcmutate run --package . --runner swiftpm --max-mutants 15 \
             --only-testing DequeTests \
             --report json:"$RUNNER_TEMP/reports/result.json" \
             --report html:"$RUNNER_TEMP/reports/result.html" \
-            Sources/DequeModule/Deque/Deque+Collection.swift 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
+            Sources/DequeModule 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
