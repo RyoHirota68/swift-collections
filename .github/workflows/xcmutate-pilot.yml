@@ -7,8 +7,7 @@ permissions:
 jobs:
   check:
     if: github.repository == 'RyoHirota68/swift-collections'
-    runs-on: ubuntu-24.04
-    container: swift:6.4
+    runs-on: macos-26
     timeout-minutes: 60
     defaults:
       run:
@@ -21,37 +20,50 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git rev-parse HEAD
-          apt-get update -qq && apt-get install -y -qq curl
+          curl -fsSL https://download.swift.org/swift-6.4.4-release/xcode/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-osx.pkg -o "$RUNNER_TEMP/swift.pkg"
+          pkgutil --check-signature "$RUNNER_TEMP/swift.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/swift.pkg" -target /
+          export PATH="/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin:$PATH"
+          echo "/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin" >> "$GITHUB_PATH"
           swift --version
           cd "$RUNNER_TEMP"
-          name=xcmutate-0.20.0-linux-x86_64
+          name=xcmutate-0.20.0-macos-universal
           base=https://github.com/RyoHirota68/xcmutate/releases/download/v0.20.0
           curl -fsSLO "$base/$name.tar.gz"
           curl -fsSLO "$base/$name.tar.gz.sha256"
-          sha256sum -c "$name.tar.gz.sha256"
+          shasum -a 256 -c "$name.tar.gz.sha256"
           tar -xzf "$name.tar.gz"
-          if ! "$name/xcmutate" --version; then
-            git clone --depth 1 --branch v0.20.0 https://github.com/RyoHirota68/xcmutate.git tool
-            swift build --package-path tool -c release --product xcmutate
-            cp tool/.build/release/xcmutate "$name/xcmutate"
-          fi
+          "$name/xcmutate" --version
           echo "$PWD/$name" >> "$GITHUB_PATH"
       - name: Baseline
         run: swift test --filter DequeTests
-      - name: Check up to 15 mutations
+      - name: Check DequeModule with SwiftPM on macOS
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
-          mapfile -d '' -t sources < <(git ls-files -z 'Sources/*.swift')
-          mapfile -d '' -t deque < <(git ls-files -z 'Sources/DequeModule/*.swift')
-          xcmutate list "${sources[@]}" > "$RUNNER_TEMP/reports/list.txt"
-          head -20 "$RUNNER_TEMP/reports/list.txt"
-          xcmutate run --package . --runner swiftpm --max-mutants 15 \
+          files=()
+          while IFS= read -r -d '' file; do files+=("$file"); done < <(git ls-files -z 'Sources/DequeModule/*.swift')
+          xcmutate run --package . --runner swiftpm --max-mutants 18 \
             --only-testing DequeTests \
             --report json:"$RUNNER_TEMP/reports/result.json" \
             --report html:"$RUNNER_TEMP/reports/result.html" \
-            "${deque[@]}" 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
+            "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: swift-collections-pilot
+          name: deque-results
           path: ${{ runner.temp }}/reports
+  linux-layout:
+    runs-on: ubuntu-24.04
+    container: swift:6.4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Inspect SwiftPM test products
+        run: |
+          swift --version
+          swift build --build-tests --scratch-path "$RUNNER_TEMP/build" > /tmp/build.log
+          swift build --show-bin-path --scratch-path "$RUNNER_TEMP/build"
+          find "$RUNNER_TEMP/build" -iname '*.xctest' -o -iname '*PackageTests' -o -iname '*PackageTests.xctest*'
+          ls -la "$(swift build --show-bin-path --scratch-path "$RUNNER_TEMP/build")" | head -60
