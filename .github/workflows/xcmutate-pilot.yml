@@ -14,14 +14,14 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Prepare xcmutate 0.20.0
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git rev-parse HEAD
-          true
+          apt-get update -qq && apt-get install -y -qq curl
           swift --version
           cd "$RUNNER_TEMP"
           name=xcmutate-0.20.0-linux-x86_64
@@ -30,7 +30,11 @@ jobs:
           curl -fsSLO "$base/$name.tar.gz.sha256"
           sha256sum -c "$name.tar.gz.sha256"
           tar -xzf "$name.tar.gz"
-          "$name/xcmutate" --version
+          if ! "$name/xcmutate" --version; then
+            git clone --depth 1 --branch v0.20.0 https://github.com/RyoHirota68/xcmutate.git tool
+            swift build --package-path tool -c release --product xcmutate
+            cp tool/.build/release/xcmutate "$name/xcmutate"
+          fi
           echo "$PWD/$name" >> "$GITHUB_PATH"
       - name: Baseline
         run: swift test --filter DequeTests
@@ -42,7 +46,7 @@ jobs:
             --report json:"$RUNNER_TEMP/reports/result.json" \
             --report html:"$RUNNER_TEMP/reports/result.html" \
             Sources/DequeModule/Deque/Deque+Collection.swift 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: swift-collections-pilot
