@@ -1,0 +1,49 @@
+name: xcmutate pilot
+on:
+  push:
+    branches: [experiment/xcmutate]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'RyoHirota68/swift-collections'
+    runs-on: ubuntu-24.04
+    container: swift:6.4
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare xcmutate 0.20.0
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git rev-parse HEAD
+          true
+          swift --version
+          cd "$RUNNER_TEMP"
+          name=xcmutate-0.20.0-linux-x86_64
+          base=https://github.com/RyoHirota68/xcmutate/releases/download/v0.20.0
+          curl -fsSLO "$base/$name.tar.gz"
+          curl -fsSLO "$base/$name.tar.gz.sha256"
+          sha256sum -c "$name.tar.gz.sha256"
+          tar -xzf "$name.tar.gz"
+          "$name/xcmutate" --version
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+      - name: Baseline
+        run: swift test --filter DequeTests
+      - name: Check up to 30 mutations
+        run: |
+          mkdir -p "$RUNNER_TEMP/reports"
+          xcmutate run --package . --runner swiftpm --max-mutants 30 \
+            --only-testing DequeTests \
+            --report json:"$RUNNER_TEMP/reports/result.json" \
+            --report html:"$RUNNER_TEMP/reports/result.html" \
+            Sources/DequeModule/Deque/Deque+Collection.swift 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-collections-pilot
+          path: ${{ runner.temp }}/reports
