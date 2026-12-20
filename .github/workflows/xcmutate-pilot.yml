@@ -35,15 +35,16 @@ jobs:
           tar -xzf "$name.tar.gz"
           "$name/xcmutate" --version
           echo "$PWD/$name" >> "$GITHUB_PATH"
-      - name: Baseline
-        run: swift test --filter DequeTests
+      - name: Baseline excluding UniqueDequeTests (signal 11 on unmodified sources)
+        run: swift test --filter DequeTests --skip 'DequeTests.UniqueDequeTests'
       - name: Check DequeModule with SwiftPM on macOS
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
           files=()
           while IFS= read -r -d '' file; do files+=("$file"); done < <(git ls-files -z 'Sources/DequeModule/*.swift')
+          xcmutate list "${files[@]}" | tee "$RUNNER_TEMP/reports/list.txt"
           xcmutate run --package . --runner swiftpm --max-mutants 18 \
-            --only-testing DequeTests \
+            --only-testing DequeTests --skip-testing DequeTests/UniqueDequeTests \
             --report json:"$RUNNER_TEMP/reports/result.json" \
             --report html:"$RUNNER_TEMP/reports/result.html" \
             "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/reports/run.txt"
@@ -52,18 +53,3 @@ jobs:
         with:
           name: deque-results
           path: ${{ runner.temp }}/reports
-  linux-layout:
-    runs-on: ubuntu-24.04
-    container: swift:6.4
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Inspect SwiftPM test products
-        run: |
-          swift --version
-          swift build --build-tests --scratch-path "$RUNNER_TEMP/build" > /tmp/build.log
-          swift build --show-bin-path --scratch-path "$RUNNER_TEMP/build"
-          find "$RUNNER_TEMP/build" -iname '*.xctest' -o -iname '*PackageTests' -o -iname '*PackageTests.xctest*'
-          ls -la "$(swift build --show-bin-path --scratch-path "$RUNNER_TEMP/build")" | head -60
